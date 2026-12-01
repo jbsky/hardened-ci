@@ -40,7 +40,33 @@ for tag in "${SEMVER_TAGS[@]}"; do
   if [ "$floating" = true ]; then FLOATING+=("$tag"); else LEAVES+=("$tag"); fi
 done
 
-KEEP_TAGS=("${LEAVES[@]:0:${KEEP_COUNT}}")
+# An off-scheme tag is a leaf with no parent tag (itself minus its last
+# component) whose form differs from the leaves that do have one -- those are
+# the revisions, and they define the scheme: c-icap-hardened's 2.0.0, the
+# repository's git tag v2.0.0 published by an early pipeline, among 0.6.5.N.
+# Sorted first, it held a slot of the window forever and GHCR kept one
+# revision less than Docker Hub. It is kept (a tag that cannot be classified
+# is reported, never deleted), outside the window, with a warning. No leaf
+# with a parent (squid's legacy 7.6, 7.7 alone) = no scheme = nothing off it.
+dots() { local d="${1//[^.]/}"; echo "${#d}"; }
+has_parent() { printf '%s\n' "${SEMVER_TAGS[@]}" | grep -qxF -- "${1%.*}"; }
+SCHEME=""
+for tag in "${LEAVES[@]}"; do
+  if has_parent "$tag"; then SCHEME=$(dots "$tag"); break; fi
+done
+IN_SCHEME=()
+OFF_SCHEME=()
+for tag in "${LEAVES[@]}"; do
+  if [ -n "$SCHEME" ] && [ "$(dots "$tag")" != "$SCHEME" ] && ! has_parent "$tag"; then
+    OFF_SCHEME+=("$tag")
+    echo "::warning::off-scheme tag ${tag}: no parent tag ${tag%.*}, and the revisions of this image have $((SCHEME + 1)) components -- kept, outside the window; delete it by hand if it is an accident" >&2
+  else
+    IN_SCHEME+=("$tag")
+  fi
+done
+LEAVES=("${IN_SCHEME[@]}")
+
+KEEP_TAGS=("${LEAVES[@]:0:${KEEP_COUNT}}" "${OFF_SCHEME[@]}")
 
 # A floating tag then costs nothing: kept when it points into a revision that
 # survives, dropped when its whole series left the window -- keeping it there
