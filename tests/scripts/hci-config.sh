@@ -184,4 +184,21 @@ P
 refuse "image sans sondes" "images\[b\] : champ probes"
 git checkout -q -- .github/hardened-ci.json
 
+# exemption de la porte « healthy vu » : une raison, jamais un booleen nu
+python3 - <<'P'
+import json; p=".github/hardened-ci.json"; c=json.load(open(p)); c["images"][1]["healthcheck_exempt"]=True; open(p,"w").write(json.dumps(c))
+P
+refuse "exemption sans raison (booleen)" "healthcheck_exempt"
+python3 - <<'P'
+import json; p=".github/hardened-ci.json"; c=json.load(open(p)); c["images"][1]["healthcheck_exempt"]="  "; open(p,"w").write(json.dumps(c))
+P
+refuse "exemption a raison vide" "healthcheck_exempt"
+python3 - <<'P'
+import json; p=".github/hardened-ci.json"; c=json.load(open(p)); c["images"][1]["healthcheck_exempt"]="squelette sans service"; open(p,"w").write(json.dumps(c))
+P
+if "$H" --check >/dev/null 2>&1 && [ "$("$H" matrix | jq -r '.[1].healthcheck_exempt')" = "squelette sans service" ] \
+   && [ "$("$H" matrix | jq -r '.[0].healthcheck_exempt')" = "" ]; then ok "exemption motivee acceptee et portee par la matrice"
+else ko "exemption motivee : $("$H" --check 2>&1; "$H" matrix | jq -c '[.[].healthcheck_exempt]')"; fi
+git checkout -q -- .github/hardened-ci.json
+
 exit $fail

@@ -612,8 +612,21 @@ jobs:
         run: |
           set -euo pipefail
           kill "$(cat "${RUNNER_TEMP}/events.pid")" 2>/dev/null || true
-          mapfile -t locaux < <(jq -r '.[]' "${RUNNER_TEMP}/locals.json")
-          "$SCRIPTS/healthy-seen.sh" check "${RUNNER_TEMP}/events.jsonl" "${locaux[@]}"
+          # healthcheck_exempt (motive dans hardened-ci.json) : l'image ne doit
+          # alors PAS porter de HEALTHCHECK -- l'exemption expire seule.
+          eprouvees=(); exemptees=()
+          while IFS=$'\t' read -r key raison; do
+            ref=$(jq -r --arg k "$key" '.[$k]' "${RUNNER_TEMP}/locals.json")
+            if [ -n "$raison" ]; then
+              echo "${key} : exemptee -- ${raison}"; exemptees+=("$ref")
+            else
+              eprouvees+=("$ref")
+            fi
+          done < <(jq -r '.[] | [.key, .healthcheck_exempt] | @tsv' <<<"$IMAGES")
+          rc=0
+          if [ "${#exemptees[@]}" -gt 0 ]; then "$SCRIPTS/healthy-seen.sh" exempt "${exemptees[@]}" || rc=1; fi
+          if [ "${#eprouvees[@]}" -gt 0 ]; then "$SCRIPTS/healthy-seen.sh" check "${RUNNER_TEMP}/events.jsonl" "${eprouvees[@]}" || rc=1; fi
+          exit $rc
 
       - name: Container logs (on failure)
         if: failure() && steps.stack.outputs.up == 'true'

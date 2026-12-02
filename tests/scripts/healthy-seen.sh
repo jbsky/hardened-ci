@@ -68,4 +68,14 @@ else ok "une image en echec fait echouer le lot"; fi
 if "$S/healthy-seen.sh" check "$T/vide.jsonl" hs-ok:test >"$T/o6" 2>&1; then ko "flux vide accepte"
 else ok "flux vide refuse"; fi
 
+# --- exemption declaree (healthcheck_exempt) ---
+# Le gabarit n'a ni service ni HEALTHCHECK : il se declare exempte, avec une
+# raison. L'exemption expire seule : une image exemptee qui porte un
+# HEALTHCHECK est refusee (sinon une image nee du gabarit la garderait).
+if "$S/healthy-seen.sh" exempt hs-sans:test >"$T/o7" 2>&1; then ok "exemption d'une image sans HEALTHCHECK acceptee"
+else ko "exemption legitime refusee"; cat "$T/o7"; fi
+if "$S/healthy-seen.sh" exempt hs-ok:test >"$T/o8" 2>&1; then ko "exemption d'une image AVEC HEALTHCHECK acceptee"; cat "$T/o8"
+elif grep -q 'obsolete' "$T/o8"; then ok "exemption obsolete refusee (dit pourquoi)"
+else ko "exemption obsolete refusee sans le dire"; cat "$T/o8"; fi
+
 exit $fail
