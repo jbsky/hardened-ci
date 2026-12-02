@@ -64,6 +64,39 @@ class Retention(unittest.TestCase):
     def test_registre_sans_tag_semver(self):
         self.assertEqual(garde(["latest", "auto-20261023.1"], 6), [])
 
+    # --- tag hors schema (2026-12-01) ------------------------------------
+    # c-icap-hardened et clamav-hardened portaient sur GHCR un 2.0.0 : le tag
+    # git v2.0.0 du depot, publie le 2026-05-15 par l'ancien pipeline, sans
+    # rapport avec c-icap 0.6.5. Trie en tete, il prenait une place de la
+    # fenetre : GHCR gardait une revision de moins que Docker Hub.
+    CICAP = ["0.6.5", "0.6.5.40", "0.6.5.41", "0.6.5.42", "0.6.5.43",
+             "0.6.5.44", "2.0.0", "latest"]
+
+    def test_un_tag_hors_schema_ne_prend_pas_de_place(self):
+        gardes = garde(self.CICAP + ["0.6.5.39"], 6)
+        self.assertIn("0.6.5.39", gardes)
+
+    def test_un_tag_hors_schema_n_est_jamais_supprime(self):
+        """Un tag qu'on ne sait pas classer se signale, il ne s'efface pas."""
+        self.assertIn("2.0.0", garde(self.CICAP, 2))
+
+    def test_un_tag_hors_schema_est_signale(self):
+        out = subprocess.run(
+            [str(SCRIPT), "6"], input="\n".join(self.CICAP) + "\n",
+            capture_output=True, text=True, check=True)
+        self.assertIn("2.0.0", out.stderr)
+        self.assertIn("::warning", out.stderr)
+
+    def test_hors_schema_a_egalite_de_formes(self):
+        """Une seule revision face au tag hors schema : la revision a un
+        parent, c'est elle qui fixe le schema -- pas un decompte a egalite."""
+        for _ in range(5):
+            out = subprocess.run(
+                [str(SCRIPT), "1"], input="0.6.5\n0.6.5.44\n2.0.0\n",
+                capture_output=True, text=True, check=True)
+            self.assertIn("0.6.5.44", out.stdout.split())
+            self.assertIn("2.0.0", out.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
