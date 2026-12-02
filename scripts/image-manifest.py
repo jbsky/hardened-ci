@@ -29,6 +29,7 @@ volee, en memoire, UNIQUEMENT pour trouver deux chemins de meme contenu.
 import argparse
 import hashlib
 import re
+import struct
 import subprocess
 import sys
 import tarfile
@@ -123,8 +124,13 @@ def scan(image):
                     f = tar.extractfile(m)
                     if f is not None:
                         h = hashlib.sha256()
-                        tete = f.read(4)
-                        elf = tete == b"\x7fELF"
+                        tete = f.read(TETE_ELF)
+                        elf = tete[:4] == b"\x7fELF"
+                        non_pie = dynamique_non_pie(tete) if elf else False
+                        if non_pie:
+                            alertes.append(f"executable dynamique non-PIE (ET_EXEC + PT_INTERP, -pie oublie au link) : {nom}")
+                        elif non_pie is None:
+                            alertes.append(f"PIE non verifiable (en-tetes de programme au-dela de {TETE_ELF} octets) : {nom}")
                         h.update(tete)
                         while True:
                             bloc = f.read(1 << 20)
@@ -149,6 +155,36 @@ def scan(image):
     doublons = sorted((sorted(p for p, _ in v), v[0][1])
                       for v in par_hash.values() if len(v) > 1)
     return entrees, doublons, alertes
+
+
+ET_EXEC, PT_INTERP = 2, 3
+TETE_ELF = 4096   # lu en tete de chaque fichier : en-tete ELF + en-tetes de programme
+
+
+def dynamique_non_pie(tete):
+    """ET_EXEC + PT_INTERP : executable lie dynamiquement mais pas en PIE.
+
+    Le code est charge a une adresse fixe : l'ASLR ne couvre plus que la pile,
+    le tas et les bibliotheques. C'est un oubli de `-pie` au link (un
+    `-fPIC` sans `-pie` le produit), jamais un choix -- alerte absolue.
+    Un ET_EXEC STATIQUE (sans PT_INTERP) est admis : c'est le Go
+    CGO_ENABLED=0 du parc, dont le static-pie exigerait cgo.
+
+    Rend True / False, ou None si les en-tetes de programme depassent
+    TETE_ELF (e_phoff vaut 64 en pratique) : non verifiable n'est pas conforme.
+    """
+    if len(tete) < 64 or tete[:4] != b"\x7fELF" or tete[4] != 2:   # ELF64 seulement
+        return False
+    bo = "<" if tete[5] == 1 else ">"
+    e_type, = struct.unpack_from(bo + "H", tete, 16)
+    if e_type != ET_EXEC:
+        return False
+    e_phoff, = struct.unpack_from(bo + "Q", tete, 32)
+    e_phentsize, e_phnum = struct.unpack_from(bo + "HH", tete, 54)
+    if e_phoff + e_phnum * e_phentsize > len(tete):
+        return None
+    return any(struct.unpack_from(bo + "I", tete, e_phoff + i * e_phentsize)[0] == PT_INTERP
+               for i in range(e_phnum))
 
 
 def nommee(e):
