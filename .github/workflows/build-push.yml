@@ -480,6 +480,16 @@ jobs:
           done < <(jq -r '.[] | "\(.key) \(.image) \(.compose_service)"' <<<"$IMAGES")
           printf '%s' "$locals" > "${RUNNER_TEMP}/locals.json"
 
+      # Flux docker events enregistre EN DIRECT, avant tout conteneur : la porte
+      # « healthy vu » le relit apres les smoke tests (l'historique du demon est
+      # borne, une relecture apres coup perdait des health_status).
+      - name: Enregistrer les evenements des conteneurs
+        run: |
+          set -euo pipefail
+          nohup "$SCRIPTS/healthy-seen.sh" record "${RUNNER_TEMP}/events.jsonl" >/dev/null 2>&1 &
+          echo $! > "${RUNNER_TEMP}/events.pid"
+          sleep 1
+
       # Ce que la pile exige avant de demarrer (stack-squid engendre la CA de
       # SSL-bump que squid-explicit.conf lit au demarrage).
       - name: Preparer le terrain
@@ -594,6 +604,16 @@ jobs:
           IMAGE=$(jq -r --arg k "$(jq -r '.[0].key' <<<"$IMAGES")" '.[$k]' "${RUNNER_TEMP}/locals.json")
           export IMAGE
           bash -c "$smoke"
+
+      # Chaque image eprouvee doit avoir eu un conteneur healthy pendant le job,
+      # par compose (Wait for healthy) OU par le smoke du depot (bind9 n'a pas
+      # de compose_service) : prouve l'instruction HEALTHCHECK partout.
+      - name: Every image under test was seen healthy
+        run: |
+          set -euo pipefail
+          kill "$(cat "${RUNNER_TEMP}/events.pid")" 2>/dev/null || true
+          mapfile -t locaux < <(jq -r '.[]' "${RUNNER_TEMP}/locals.json")
+          "$SCRIPTS/healthy-seen.sh" check "${RUNNER_TEMP}/events.jsonl" "${locaux[@]}"
 
       - name: Container logs (on failure)
         if: failure() && steps.stack.outputs.up == 'true'
