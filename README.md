@@ -16,6 +16,21 @@ repository holds them once:
 | Reusable workflows (`on: workflow_call`) | whole jobs | `build-push`, `base-watch`, `cve-watch`, `registry-cleanup`, `security-audit` |
 | Composite actions (`action.yml`) | steps + their scripts (via `github.action_path`) | `versions` (check + build-args), `tools` (the shared scripts at the pinned ref) |
 
+## Every fix ships its automation
+
+A CI or audit anomaly is never fixed once, by hand. The change that fixes it
+also ships what will detect or resolve it unattended next time, in this order
+of preference:
+
+1. a **preventive gate**: the job fails and nothing is promoted;
+2. a **catch-up job**: it commits the fix and dispatches `build-push`;
+3. an **automatic issue**, when the decision has to stay human.
+
+A fix without one of these three is not finished, and the automation is tested
+like any other building block: a fixture under `tests/` that is seen failing
+before the fix. Examples already in place: `base-watch` (digests),
+`cve-watch` with the Alpine rebuild, the immutable `<version>.<revision>` gate.
+
 ## The pipeline of an image repository
 
 What every `*-hardened` repository runs. The whole `build-push` pipeline and
