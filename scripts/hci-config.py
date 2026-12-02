@@ -105,6 +105,11 @@ def images(c):
             # Le service compose qui porte cette image (facultatif). Dans un
             # depot mono-image il vient de la racine, comme avant.
             "compose_service": img.get("compose_service", c.get("compose_service")) or "",
+            # Exemption de la porte « image vue healthy » : une RAISON, jamais
+            # un booleen (le gabarit, squelette sans service, en porte une).
+            # Elle expire seule : healthy-seen.sh refuse une image exemptee
+            # qui porte un HEALTHCHECK.
+            "healthcheck_exempt": img.get("healthcheck_exempt", c.get("healthcheck_exempt", "")),
         })
     return out
 
@@ -261,6 +266,10 @@ def check(c):
     toutes_les_entrees = []
     for img in imgs:
         ou = f"images[{img['key']}] : " if len(imgs) > 1 else ""
+        ex = img["healthcheck_exempt"]
+        if ex != "" and (not isinstance(ex, str) or not ex.strip()):
+            errors.append(f"{ou}healthcheck_exempt : une raison (texte non vide) est attendue, "
+                          f"pas {ex!r} -- une exemption sans motif ne se relit pas")
         try:
             read_version(img["version"])
         except SystemExit as e:

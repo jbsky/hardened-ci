@@ -230,6 +230,8 @@ jobs:
 
       - name: check-image-closure et image-manifest -- dans les deux sens
         run: ./tests/scripts/image-checks.sh
+      - name: healthy-seen -- image vue healthy (ou non) pendant le job
+        run: ./tests/scripts/healthy-seen.sh
 
       - name: compose-image -- le bon service, et l'echec qui se nomme
         run: ./tests/scripts/compose-image.sh
