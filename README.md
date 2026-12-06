@@ -263,6 +263,19 @@ skipping silently would make the watch green without having checked anything.
 a digest (`FROM prep`, `${BASE_IMAGE}`), one image shared by three Dockerfiles,
 and each of those three errors.
 
+### `version-watch` -- versions.json follows upstream fixes (reusable workflow)
+
+The repository declares its source under `upstream` in `.github/hardened-ci.json`
+(fields: `scripts/upstream-watch.py`). Daily, the latest release of the **same
+branch** (X.Y) is committed with its recomputed sha256, then built. Changing
+branch stays a human decision. An archived, renamed or silent source, a
+downgrade, or an end-of-life branch is a failure, never "up to date".
+
+### `watch-notify` -- a failing watch opens one issue (reusable workflow)
+
+Last job of a scheduled workflow: opens one issue on failure, comments only when
+the cause changes, closes it when the watch is green again.
+
 ### `registry-cleanup` -- prune old immutable tags (reusable workflow)
 
 Keeps the last `keep-count` (default 6) immutable tags per image plus
