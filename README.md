@@ -276,6 +276,12 @@ downgrade, or an end-of-life branch is a failure, never "up to date".
 Last job of a scheduled workflow: opens one issue on failure, comments only when
 the cause changes, closes it when the watch is green again.
 
+### `fleet-check` -- the rules, checked daily on every image repository
+
+Runs here, on every `*-hardened` repository of the owner (discovered, never
+listed). It sees what a repository's own CI cannot: something missing. Rules are
+listed in `scripts/fleet-check.py`; any gap opens one issue here.
+
 ### `registry-cleanup` -- prune old immutable tags (reusable workflow)
 
 Keeps the last `keep-count` (default 6) immutable tags per image plus

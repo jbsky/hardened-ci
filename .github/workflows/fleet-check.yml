@@ -1,0 +1,48 @@
+# =====================================================================
+#  Fleet Check -- les regles du parc, controlees chaque jour sur TOUS les
+#  depots d'image (scripts/fleet-check.py). Il voit les absences, que la CI
+#  d'un depot ne peut pas voir. Tout ecart ouvre une issue ici, refermee
+#  quand le parc redevient conforme.
+# =====================================================================
+name: fleet-check
+
+on:
+  schedule:
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Conformite du parc
+    runs-on: ubuntu-latest
+    outputs:
+      details: ${{ steps.check.outputs.details }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rc=0
+          rapport=$(scripts/fleet-check.py "$GITHUB_REPOSITORY_OWNER") || rc=$?
+          printf '%s\n' "$rapport" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then
+            fin="FIN_${RANDOM}${RANDOM}"
+            printf 'details<<%s\n%s\n%s\n' "$fin" "$rapport" "$fin" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
+
+  notify:
+    needs: check
+    if: always() && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/watch-notify.yml
+    permissions:
+      issues: write
+    with:
+      result: ${{ needs.check.result }}
+      details: ${{ needs.check.outputs.details }}
