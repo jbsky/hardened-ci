@@ -32,8 +32,9 @@ on:
         type: string
         default: ''
 
-permissions:
-  contents: read
+# Rien ici : tout droit demande au-dela de ce que l'appelant accorde (meme
+# `contents: read`) empeche le run ENTIER de demarrer.
+permissions: {}
 
 jobs:
   issue:

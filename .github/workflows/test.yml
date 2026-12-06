@@ -124,11 +124,11 @@ jobs:
           [ "$want" = "$got" ]
 
   # Jamais execute : GitHub valide les permissions des workflows appeles au
-  # demarrage du run, `if: false` compris. actionlint ne les confronte pas --
+  # demarrage du run, job saute compris. actionlint ne les confronte pas --
   # v1.7.0 est sortie avec un version-watch incapable de demarrer.
   version-watch-startup:
     name: version-watch -- permissions de la chaine d'appel
-    if: false
+    if: github.event_name == 'jamais'
     uses: ./.github/workflows/version-watch.yml
     permissions:
       contents: write
