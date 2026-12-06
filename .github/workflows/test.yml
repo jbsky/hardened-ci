@@ -123,6 +123,18 @@ jobs:
           echo "versions.json: ${want} | image: ${got}"
           [ "$want" = "$got" ]
 
+  # Jamais execute : GitHub valide les permissions des workflows appeles au
+  # demarrage du run, job saute compris. actionlint ne les confronte pas --
+  # v1.7.0 est sortie avec un version-watch incapable de demarrer.
+  version-watch-startup:
+    name: version-watch -- permissions de la chaine d'appel
+    if: github.event_name == 'jamais'
+    uses: ./.github/workflows/version-watch.yml
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+
   watch-notify-issues:
     name: watch-notify -- logique des issues
     runs-on: ubuntu-latest
