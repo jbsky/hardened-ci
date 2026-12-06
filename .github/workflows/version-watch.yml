@@ -1,0 +1,108 @@
+# =====================================================================
+#  Version Watch -- versions.json suit les correctifs de l'amont (workflow
+#  reutilisable). La source est declaree par le depot, dans `upstream` de
+#  .github/hardened-ci.json (voir scripts/upstream-watch.py).
+#
+#  bump -> commit -> push -> dispatch de build-push (un push GITHUB_TOKEN ne
+#  declenche aucun `on: push`). Les anomalies (amont archive, branche en fin
+#  de vie...) font echouer le run APRES la montee, et ouvrent une issue.
+#
+#    on:
+#      schedule: [{cron: '0 6 * * *'}]
+#      workflow_dispatch:
+#        inputs: {dry_run: {type: boolean, default: false}}
+#    jobs:
+#      watch:
+#        uses: jbsky/hardened-ci/.github/workflows/version-watch.yml@<sha> # vX.Y.Z
+#        permissions: {contents: write, actions: write, issues: write}
+#        with:
+#          dry_run: ${{ inputs.dry_run == true }}
+# =====================================================================
+name: version-watch
+
+on:
+  workflow_call:
+    inputs:
+      dry_run:
+        description: Relever l'ecart et s'arreter la (ni commit, ni publication, ni issue)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Version amont
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      details: ${{ steps.scan.outputs.details }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: hardened-ci a la ref de ce workflow
+        uses: actions/checkout@v7
+        with:
+          repository: jbsky/hardened-ci
+          ref: ${{ job.workflow_sha }}
+          path: .hardened-ci
+
+      - name: Comparer a l'amont
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: ${{ runner.temp }}/upstream.json
+        run: |
+          set -euo pipefail
+          .hardened-ci/scripts/upstream-watch.py --update > "$OUT"
+          jq . "$OUT"
+          jq -r '"- \(.key) : \(.current) -> \(.target // "a jour")", (.errors[] | "- **\(.)**")' "$OUT" >> "$GITHUB_STEP_SUMMARY"
+          {
+            jq -r '"key=\(.key)", "current=\(.current)", "target=\(.target // "")"' "$OUT"
+            echo "details=$(jq -r '.errors | join(" ; ")' "$OUT")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Commit, push et dispatch de build-push
+        if: steps.scan.outputs.target != '' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUJET: "build(deps): ${{ steps.scan.outputs.key }} ${{ steps.scan.outputs.current }} -> ${{ steps.scan.outputs.target }}"
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Jamais `git add -A` : .hardened-ci partirait en gitlink.
+          git add versions.json
+          git commit -m "$SUJET" -m "Montee automatique (version-watch), sha256 recalcule sur l'archive amont."
+          pousse=false
+          for essai in 1 2 3; do
+            if git push; then pousse=true; break; fi
+            echo "push refuse (essai ${essai}) -- rebase sur l'origine"
+            git pull --rebase --autostash
+          done
+          if [ "$pousse" != true ]; then
+            echo "::error::push impossible apres 3 essais"
+            exit 1
+          fi
+          gh workflow run build-push.yml --ref main -R "$GITHUB_REPOSITORY"
+
+      - name: Aucune anomalie
+        if: steps.scan.outputs.details != ''
+        env:
+          DETAILS: ${{ steps.scan.outputs.details }}
+        run: |
+          echo "::error::${DETAILS}"
+          exit 1
+
+  notify:
+    needs: check
+    if: always() && !inputs.dry_run
+    uses: ./.github/workflows/watch-notify.yml
+    permissions:
+      issues: write
+    with:
+      result: ${{ needs.check.result }}
+      details: ${{ needs.check.outputs.details }}

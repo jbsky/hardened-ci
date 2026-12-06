@@ -123,6 +123,17 @@ jobs:
           echo "versions.json: ${want} | image: ${got}"
           [ "$want" = "$got" ]
 
+  watch-notify-issues:
+    name: watch-notify -- logique des issues
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rejouer le script du workflow livre
+        run: |
+          set -euo pipefail
+          python3 -c "import yaml; print(yaml.safe_load(open('.github/workflows/watch-notify.yml'))['jobs']['issue']['steps'][0]['with']['script'])" > "${RUNNER_TEMP}/notify.js"
+          node tests/watch-notify/issue.test.js "${RUNNER_TEMP}/notify.js"
+
   # La logique des issues `cve` est rejouee sur le script EXTRAIT du workflow
   # livre (pas une copie) contre un faux client GitHub : creation, liste
   # inchangee = rien, liste changee, fermeture, « audit impossible » unique,

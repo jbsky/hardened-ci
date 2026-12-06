@@ -1,0 +1,68 @@
+# =====================================================================
+#  Watch Notify -- une veille planifiee qui echoue ouvre UNE issue, que le
+#  retour au vert referme (workflow reutilisable).
+#
+#  Un run planifie rouge ne previent personne : radicale est reste bloque
+#  deux jours (2026-12-05) sans la moindre issue. Une issue deja ouverte
+#  n'est recommentee que si la cause change -- une alerte repetee chaque
+#  jour finit ignoree.
+#
+#  Dernier job de l'appelant :
+#
+#    notify:
+#      needs: check
+#      if: always()
+#      uses: jbsky/hardened-ci/.github/workflows/watch-notify.yml@<sha> # vX.Y.Z
+#      permissions: {issues: write}
+#      with:
+#        result: ${{ needs.check.result }}
+#        details: ${{ needs.check.outputs.details }}
+# =====================================================================
+name: watch-notify
+
+on:
+  workflow_call:
+    inputs:
+      result:
+        description: needs.<job>.result de la veille
+        type: string
+        required: true
+      details:
+        description: Cause en clair (facultatif)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    name: Issue si echec
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          RESULT: ${{ inputs.result }}
+          DETAILS: ${{ inputs.details }}
+        with:
+          script: |
+            const details = process.env.DETAILS.trim() || 'Cause : voir le journal du run.';
+            const titre = `[Veille] ${context.workflow} en echec`;
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: ouvertes } = await github.rest.issues.listForRepo({
+              ...context.repo, state: 'open', labels: 'ci-failure', per_page: 100 });
+            const issue = ouvertes.find(i => i.title === titre);
+            const body = `${details}\n\n[Execution](${run})\n\ncc @${context.repo.owner}`;
+            if (process.env.RESULT === 'failure') {
+              if (!issue) {
+                await github.rest.issues.create({ ...context.repo, title: titre, body, labels: ['ci-failure', 'automated'] });
+              } else if (!issue.body.startsWith(`${details}\n\n[Execution]`)) {
+                await github.rest.issues.update({ ...context.repo, issue_number: issue.number, body });
+                await github.rest.issues.createComment({ ...context.repo, issue_number: issue.number, body: `La cause a change. ${body}` });
+              }
+            } else if (process.env.RESULT === 'success' && issue) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: issue.number, body: `Repasse au vert : ${run}` });
+              await github.rest.issues.update({ ...context.repo, issue_number: issue.number, state: 'closed' });
+            }
