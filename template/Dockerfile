@@ -5,7 +5,7 @@
 #  Aucune version n'est ecrite ici : versions.json est la seule source.
 #  Chaque cle devient un build-arg (app -> APP_VERSION, app_sha256 ->
 #  APP_SHA256, tcc_commit -> TCC_COMMIT) ; la base alpine est epinglee
-#  tag@sha256 sur les FROM, et son tag est compare a .alpine.
+#  tag@sha256 sur les FROM, seule source de sa version.
 #  scripts/versions-build-args.py --check (job lint) refuse toute valeur
 #  par defaut, tout ARG sans cle, toute cle morte, tout ARG sans garde.
 # =====================================================================
