@@ -59,6 +59,12 @@ class Fichiers(unittest.TestCase):
     def test_epingle_flottante(self):
         self.seul("pas a v9.9.9", build_push=f"{U}build-push.yml@main\n")
 
+    def test_commande_qui_lit_l_epingle(self):
+        self.assertEqual(self.ecarts(x=r"          sha=$(sed -nE 's|^ *uses: jbsky/hardened-ci/\.github/workflows/build-push\.yml@([0-9a-f]{40}).*|\1|p' f)" + "\n"), [])
+
+    def test_epingle_perimee_d_une_action(self):
+        self.seul("pas a v9.9.9", x=f"      - uses: jbsky/hardened-ci/versions@{VIEUX}\n")
+
     def test_copie_d_epingle(self):
         self.seul("copie", x=f"          repository: jbsky/hardened-ci\n          ref: {SHA} # v9.9.9\n")
 

@@ -33,6 +33,8 @@ VEILLES = ("version-watch.yml", "version-check.yml")
 # security-audit ouvre sa propre issue, une par image.
 SANS_ALERTE = ("security-audit.yml",)
 APPEL = r"jbsky/hardened-ci/\.github/workflows/"
+# Ancre en debut de ligne : une commande qui LIT l'epingle n'en est pas une.
+USES_RE = re.compile(r"^\s*(?:- )?uses:\s*jbsky/hardened-ci/\S*@(\S+)", re.M)
 CRON_RE = re.compile(r"cron:\s*['\"]([^'\"]+)['\"]")
 
 
@@ -58,7 +60,7 @@ def check_files(workflows, release, release_age):
         if nom in planifies and nom not in SANS_ALERTE \
                 and not re.search(APPEL + r"(watch-notify|version-watch)\.yml@", t):
             ecarts.append(f"{nom} : un echec n'ouvre aucune issue (watch-notify absent)")
-        perimes |= {s for s in re.findall(r"jbsky/hardened-ci/\S*@(\S+)", t) if s != release["sha"]}
+        perimes |= {s for s in USES_RE.findall(t) if s != release["sha"]}
         if re.search(r"repository:\s*jbsky/hardened-ci\s*\n\s*ref:\s*[0-9a-f]{40}", t):
             ecarts.append(f"{nom} : copie de l'epingle hardened-ci (la lire dans build-push.yml)")
         if re.search(r"\bgit push\b", t) and "git pull --rebase" not in t:
