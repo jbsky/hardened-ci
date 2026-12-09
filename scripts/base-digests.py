@@ -16,6 +16,7 @@ decision humaine (PR Dependabot).
     base-digests.py                       releve, JSON sur stdout
     base-digests.py --update              reecrit les fichiers
     base-digests.py --update Dockerfile   sur les fichiers donnes
+    base-digests.py --alpine              refuse deux branches Alpine dans un Dockerfile
 
 Le JSON porte `subject`, le sujet de commit tout prepare : apres `--update`
 un second appel ne verrait plus aucune derive et renverrait un sujet vide.
@@ -50,6 +51,8 @@ DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 FROM_RE = re.compile(
     r"^(?P<head>FROM\s+(?:--\S+\s+)*)(?P<ref>[^\s@]+)@(?P<digest>sha256:[0-9a-f]+)(?P<tail>\s.*)?$"
 )
+# Ses binaires sont statiques : rien de ce stage ne se lie aux autres.
+SANS_LIAISON = ("library/golang",)
 
 
 def parse_ref(ref):
@@ -151,18 +154,62 @@ def run(files, update=False, fetch=fetch_digest):
     return {"changed": changed, "unchanged": unchanged, "subject": subject(changed)}
 
 
+def docker_run(cmd):
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    return p.returncode, p.stdout
+
+
+def alpine_branch(image, run=docker_run):
+    """Branche Alpine (« 3.25 ») lue DANS l'image, None si ce n'est pas une Alpine.
+
+    Ni le tag ni le digest ne la donnent : `php:8.5-fpm-alpine` change de
+    branche sans changer de nom, et son digest differe de celui de
+    `php:8.5-fpm-alpine3.25` pour le meme contenu.
+    """
+    code, out = run(["docker", "run", "--rm", "--quiet", "--network", "none",
+                     "--entrypoint", "cat", image, "/etc/alpine-release"])
+    if code == 0:
+        return ".".join(out.strip().split(".")[:2])
+    if code == 1:                       # `cat` a tourne : le fichier n'existe pas
+        return None
+    raise SystemExit(f"base-digests: {image} : branche Alpine illisible (docker, code {code})")
+
+
+def alpine_mix(files, branch=alpine_branch):
+    """Une erreur par Dockerfile dont les images de base melent deux branches."""
+    errors = []
+    for f in files:
+        images = sorted({f"{ref}@{d}" for ref, digests in scan([f]).items() for d in digests
+                         if parse_ref(ref)[0] not in SANS_LIAISON})
+        if len(images) < 2:
+            continue
+        found = {i: b for i in images if (b := branch(i))}
+        if len(set(found.values())) > 1:
+            detail = ", ".join(f"{i.split('@')[0]} = {b}" for i, b in found.items())
+            errors.append(f"{f} : deux branches Alpine ({detail}) -- les aligner, "
+                          f"digests compris, dans une meme PR")
+    return errors
+
+
 def main(argv):
     if {"--help", "-h"} & set(argv[1:]):
         print(__doc__)
         return 0
     args = [a for a in argv[1:] if not a.startswith("-")]
     flags = {a for a in argv[1:] if a.startswith("-")}
-    unknown = flags - {"--update"}
+    unknown = flags - {"--update", "--alpine"}
     if unknown:
         raise SystemExit(f"base-digests: option inconnue : {' '.join(sorted(unknown))}")
     files = args or dockerfiles()
     if not files:
         raise SystemExit("base-digests: aucun Dockerfile")
+    if "--alpine" in flags:
+        errors = alpine_mix(files)
+        for e in errors:
+            print(f"::error::{e}")
+        if not errors:
+            print("Une seule branche Alpine par Dockerfile.")
+        return 1 if errors else 0
     print(json.dumps(run(files, update="--update" in flags), indent=2, ensure_ascii=False))
     return 0
 

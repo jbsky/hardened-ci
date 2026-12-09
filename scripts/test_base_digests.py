@@ -116,6 +116,48 @@ FROM scratch
         with self.assertRaises(SystemExit):
             bd.run([f], update=True, fetch=boom)
 
+    # --- une seule branche Alpine par Dockerfile -----------------------
+    def melange(self, texte, branches):
+        f = self.write("Dockerfile", texte)
+        return bd.alpine_mix([f], branch=lambda image: branches[image])
+
+    def test_deux_branches_alpine_refusees(self):
+        """php-fpm-hardened, 2026-12-08 : php:8.5.13-fpm-alpine passee en 3.25 sous un prep en 3.24."""
+        err = self.melange(
+            f"FROM php:8.5-fpm-alpine@{NEW} AS builder\nFROM alpine:3.24@{OLD} AS prep\n",
+            {f"php:8.5-fpm-alpine@{NEW}": "3.25", f"alpine:3.24@{OLD}": "3.24"})
+        self.assertEqual(len(err), 1)
+        for attendu in ("php:8.5-fpm-alpine", "3.25", "alpine:3.24", "3.24"):
+            self.assertIn(attendu, err[0])
+
+    def test_meme_branche_acceptee(self):
+        self.assertEqual(self.melange(
+            f"FROM php:8.5-fpm-alpine@{NEW} AS builder\nFROM alpine:3.25@{OLD} AS prep\n",
+            {f"php:8.5-fpm-alpine@{NEW}": "3.25", f"alpine:3.25@{OLD}": "3.25"}), [])
+
+    def test_golang_hors_du_controle(self):
+        """Binaires statiques : aucune bibliotheque de ce stage n'atteint l'image."""
+        self.assertEqual(self.melange(
+            f"FROM golang:1.27-alpine@{NEW} AS go\nFROM alpine:3.24@{OLD} AS prep\n",
+            {f"alpine:3.24@{OLD}": "3.24"}), [])
+
+    def test_image_sans_alpine_hors_du_controle(self):
+        self.assertEqual(self.melange(
+            f"FROM debian:13@{NEW} AS b\nFROM alpine:3.24@{OLD} AS prep\n",
+            {f"debian:13@{NEW}": None, f"alpine:3.24@{OLD}": "3.24"}), [])
+
+    def test_chaque_dockerfile_est_juge_seul(self):
+        fs = [self.write(f"{v}/Dockerfile", f"FROM alpine:{v}@{OLD} AS prep\n") for v in ("3.24", "3.25")]
+        self.assertEqual(bd.alpine_mix(fs, branch=lambda i: i[7:11]), [])
+
+    def test_docker_en_panne_remonte(self):
+        """Une branche illisible n'est pas une image sans Alpine."""
+        for code in (125, 126, 127):
+            with self.assertRaises(SystemExit):
+                bd.alpine_branch("alpine:3.24", run=lambda cmd, c=code: (c, ""))
+        self.assertIsNone(bd.alpine_branch("debian:13", run=lambda cmd: (1, "")))
+        self.assertEqual(bd.alpine_branch("alpine:3.25", run=lambda cmd: (0, "3.25.0\n")), "3.25")
+
     # --- reference ----------------------------------------------------
     def test_parse_ref(self):
         self.assertEqual(bd.parse_ref("alpine:3.24"), ("library/alpine", "3.24"))

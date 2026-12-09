@@ -85,6 +85,13 @@ jobs:
           # coup, le script ne verrait plus aucune derive.
           echo "subject=$(jq -r '.subject' "$OUT")" >> "$GITHUB_OUTPUT"
 
+      # Un tag comme php:8.5-fpm-alpine change de branche Alpine sans changer
+      # de nom. Le pousser seul sur main melerait deux branches dans l'image
+      # (php-fpm-hardened, 2026-12-08) : on s'arrete AVANT le commit.
+      - name: Une seule branche Alpine par Dockerfile
+        if: steps.scan.outputs.changed != '0'
+        run: .hardened-ci/scripts/base-digests.py --alpine
+
       - name: Commit et push
         if: steps.scan.outputs.changed != '0' && !inputs.dry_run
         env:

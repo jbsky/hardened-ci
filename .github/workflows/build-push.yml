@@ -143,6 +143,10 @@ jobs:
         with:
           path: ${{ inputs.workdir }}
 
+      - name: Une seule branche Alpine par Dockerfile
+        run: |
+          "$GITHUB_WORKSPACE/.hardened-ci/scripts/base-digests.py" --alpine
+
       # Une copie locale du controle (celle de `make build`) doit valoir celle
       # de hardened-ci a cette ref : sinon les deux derivent en silence.
       - name: Copie locale du controle = hardened-ci
