@@ -254,6 +254,13 @@ jobs:
       dry_run: ${{ inputs.dry_run == true }}
 ```
 
+**One Alpine branch per Dockerfile.** `php:8.5-fpm-alpine` moves to the next
+Alpine branch without changing its name; pushed alone, it would mix two branches
+in one image. `base-digests.py --alpine` reads `/etc/alpine-release` inside each
+pinned base image (tags and digests do not tell) and refuses the mix: here before
+the commit, and in the `Lint` job of `build-push`. `golang` is exempt, its
+binaries are static. To get out of it, bump both images in the same PR.
+
 `dry_run: true` resolves and reports, commits nothing. An unreadable digest, a
 malformed one, or one that points at a single-architecture manifest is an
 **error**: writing a single-arch digest would break the arm64 builds, and
