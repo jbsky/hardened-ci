@@ -16,6 +16,7 @@ CRON = "on:\n  schedule:\n    - cron: '0 6 * * *'\n"
 CONFORME = {
     "build-push.yml": f"{U}build-push.yml@{SHA} # v9.9.9\n",
     "version-watch.yml": f"{CRON}{U}version-watch.yml@{SHA} # v9.9.9\n",
+    "python-watch.yml": f"{CRON}{U}python-watch.yml@{SHA} # v9.9.9\n",
     "base-watch.yml": f"{CRON}{U}base-watch.yml@{SHA}\n{U}watch-notify.yml@{SHA}\n",
     "security-audit.yml": f"{CRON}{U}security-audit.yml@{SHA}\n",
 }
