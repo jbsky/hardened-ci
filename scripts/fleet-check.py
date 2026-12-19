@@ -58,7 +58,7 @@ def check_files(workflows, release, release_age):
     for nom, brut in sorted(workflows.items()):
         t = code(brut)
         if nom in planifies and nom not in SANS_ALERTE \
-                and not re.search(APPEL + r"(watch-notify|version-watch)\.yml@", t):
+                and not re.search(APPEL + r"(watch-notify|version-watch|python-watch)\.yml@", t):
             ecarts.append(f"{nom} : un echec n'ouvre aucune issue (watch-notify absent)")
         perimes |= {s for s in USES_RE.findall(t) if s != release["sha"]}
         if re.search(r"repository:\s*jbsky/hardened-ci\s*\n\s*ref:\s*[0-9a-f]{40}", t):
