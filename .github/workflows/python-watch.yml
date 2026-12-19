@@ -1,0 +1,116 @@
+# =====================================================================
+#  Python Watch -- les paquets Python epingles suivent PyPI (workflow
+#  reutilisable). Regles de montee : scripts/python-watch.py.
+#
+#  montee -> reconstruction -> image.manifest regenere -> UN commit -> dispatch
+#  de build-push (un push GITHUB_TOKEN ne declenche aucun `on: push`). Un build
+#  qui echoue (pip check compris) arrete tout avant le commit.
+#
+#  Remplace Dependabot (ecosysteme pip), dont les PR ne regenerent pas le
+#  manifeste : rouges par construction.
+#
+#    on:
+#      schedule: [{cron: '30 8 * * *'}]
+#      workflow_dispatch:
+#        inputs: {dry_run: {type: boolean, default: false}}
+#    jobs:
+#      watch:
+#        uses: jbsky/hardened-ci/.github/workflows/python-watch.yml@<sha> # vX.Y.Z
+#        permissions: {contents: write, actions: write, issues: write}
+#        with:
+#          dry_run: ${{ inputs.dry_run == true }}
+# =====================================================================
+name: python-watch
+
+on:
+  workflow_call:
+    inputs:
+      dry_run:
+        description: Relever l'ecart et s'arreter la (ni commit, ni publication, ni issue)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Paquets Python
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      details: ${{ steps.scan.outputs.details }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: hardened-ci a la ref de ce workflow
+        uses: actions/checkout@v7
+        with:
+          repository: jbsky/hardened-ci
+          ref: ${{ job.workflow_sha }}
+          path: .hardened-ci
+
+      - name: Comparer a PyPI
+        id: scan
+        env:
+          OUT: ${{ runner.temp }}/python.json
+        run: |
+          set -euo pipefail
+          .hardened-ci/scripts/python-watch.py --update > "$OUT"
+          jq . "$OUT"
+          jq -r '(.changed[] | "- \(.name) : \(.old) -> \(.new)"), (.errors[] | "- **\(.)**")' "$OUT" >> "$GITHUB_STEP_SUMMARY"
+          {
+            jq -r '"changed=\(.changed | length)", "subject=\(.subject)"' "$OUT"
+            echo "details=$(jq -r '.errors | join(" ; ")' "$OUT")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Reconstruire et regenerer image.manifest
+        if: steps.scan.outputs.changed != '0' && !inputs.dry_run
+        uses: ./.hardened-ci/manifest
+        with:
+          mode: generate
+
+      - name: Commit, push et dispatch de build-push
+        if: steps.scan.outputs.changed != '0' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUJET: ${{ steps.scan.outputs.subject }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Jamais `git add -A` : .hardened-ci partirait en gitlink. `-u` ne
+          # prend que des fichiers deja suivis.
+          git add -u -- 'requirements*.txt' image.manifest
+          git commit -m "$SUJET" -m "Montee automatique (python-watch) : en ligne depuis 14 jours au moins, sha256 de PyPI, image.manifest regenere."
+          pousse=false
+          for essai in 1 2 3; do
+            if git push; then pousse=true; break; fi
+            echo "push refuse (essai ${essai}) -- rebase sur l'origine"
+            git pull --rebase --autostash
+          done
+          if [ "$pousse" != true ]; then
+            echo "::error::push impossible apres 3 essais"
+            exit 1
+          fi
+          gh workflow run build-push.yml --ref main -R "$GITHUB_REPOSITORY"
+
+      - name: Aucune anomalie
+        if: steps.scan.outputs.details != ''
+        env:
+          DETAILS: ${{ steps.scan.outputs.details }}
+        run: |
+          echo "::error::${DETAILS}"
+          exit 1
+
+  notify:
+    needs: check
+    if: always() && !inputs.dry_run
+    uses: ./.github/workflows/watch-notify.yml
+    permissions:
+      issues: write
+    with:
+      result: ${{ needs.check.result }}
+      details: ${{ needs.check.outputs.details }}

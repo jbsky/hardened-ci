@@ -135,6 +135,59 @@ jobs:
       actions: write
       issues: write
 
+  python-watch-startup:
+    name: python-watch -- permissions de la chaine d'appel
+    if: github.event_name == 'jamais'
+    uses: ./.github/workflows/python-watch.yml
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+
+  # Dans les deux sens, sur le depot temoin : le manifeste livre passe, une
+  # derive echoue, `generate` la rattrape et rend le manifeste livre a l'octet.
+  manifest-action:
+    name: Action manifest (conforme / derive / regeneree)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cette revision, la ou l'action attend hardened-ci
+        uses: actions/checkout@v7
+        with:
+          path: .hardened-ci
+
+      - name: Manifeste conforme -- doit passer
+        uses: ./.hardened-ci/manifest
+        with:
+          mode: check
+          path: template
+
+      - name: Injecter une derive
+        run: echo 'count 3 usr/lib/fantome/' >> template/image.manifest
+
+      - name: Manifeste derive -- doit echouer
+        id: ko
+        continue-on-error: true
+        uses: ./.hardened-ci/manifest
+        with:
+          mode: check
+          path: template
+
+      - name: Le controle a bien echoue
+        if: steps.ko.outcome != 'failure'
+        run: |
+          echo "::error::l'action a laisse passer un manifeste derive"
+          exit 1
+
+      - name: Regenerer
+        uses: ./.hardened-ci/manifest
+        with:
+          mode: generate
+          path: template
+
+      - name: Le manifeste livre est retrouve a l'octet
+        run: git diff --exit-code -- template/image.manifest
+
   watch-notify-issues:
     name: watch-notify -- logique des issues
     runs-on: ubuntu-latest

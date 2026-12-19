@@ -1,0 +1,108 @@
+# =====================================================================
+#  manifest -- reconstruit l'image comme le job build de build-push (amd64),
+#  puis regenere ou controle image.manifest.
+#
+#  Pourquoi : une montee automatique (pip, npm) deplace le contenu de l'image,
+#  et la porte « Image manifest » exige la regeneration dans le MEME commit.
+#  Sans elle la montee reste sur main sans jamais etre publiee : uptime-kuma
+#  du 2026-12-03 au 12-05, suricata du 12-16 au 12-18.
+#
+#  A n'appeler qu'APRES une montee decidee par une veille. Regenerer parce que
+#  build-push est rouge viderait la porte de son sens.
+#
+#  Le depot appelant est a la racine de l'espace de travail, hardened-ci dans
+#  .hardened-ci, a la revision de build-push (sinon la reconstruction differe).
+# =====================================================================
+name: manifest
+description: Reconstruit l'image comme build-push, puis regenere ou controle image.manifest
+inputs:
+  mode:
+    description: "'generate' (ecrit image.manifest) ou 'check' (echoue sur toute derive)"
+    required: true
+  path:
+    description: Racine du depot d'image
+    default: .
+runs:
+  using: composite
+  steps:
+    - name: Image a reconstruire
+      id: image
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        MODE: ${{ inputs.mode }}
+        WD: ${{ inputs.path }}
+        SCRIPTS: ${{ github.workspace }}/.hardened-ci/scripts
+      run: |
+        set -euo pipefail
+        case "$MODE" in
+          generate|check) ;;
+          *) echo "::error::mode inconnu : '${MODE}' (generate ou check)"; exit 1 ;;
+        esac
+        images=$("$SCRIPTS/hci-config.py" matrix)
+        [ "$(jq length <<<"$images")" = 1 ] || { echo "::error::depot a plusieurs images : non gere"; exit 1; }
+        name=$(jq -r '.[0].image' <<<"$images")
+        service=$(jq -r '.[0].compose_service' <<<"$images")
+        # Le tag local de build-push : celui du compose, ou <image>:test.
+        tag="${name}:test"
+        if [ -n "$service" ]; then tag=$("$SCRIPTS/compose-image.sh" "$service" "$name"); fi
+        {
+          echo "name=${name}"
+          echo "tag=${tag}"
+          echo "manifest=$(jq -r '.[0].manifest' <<<"$images")"
+          echo "context=${WD}/$(jq -r '.[0].context' <<<"$images")"
+          echo "file=${WD}/$(jq -r '.[0].dockerfile' <<<"$images")"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Build-args depuis versions.json
+      id: build-args
+      uses: ./.hardened-ci/versions
+      with:
+        path: ${{ inputs.path }}
+
+    - uses: docker/setup-buildx-action@v4
+
+    # Cache a part : ce job ne doit pas ecrire dans celui de build-push.
+    - name: Build prep stage
+      id: prep
+      uses: ./.hardened-ci/prep
+      with:
+        context: ${{ steps.image.outputs.context }}
+        file: ${{ steps.image.outputs.file }}
+        build-args: ${{ steps.build-args.outputs.build-args }}
+        platform: linux/amd64
+        image-name: ${{ steps.image.outputs.name }}
+        cache-scope: ${{ steps.image.outputs.name }}-manifest
+
+    - name: Build de l'image finale (sans cache, comme build-push)
+      uses: docker/build-push-action@v7
+      with:
+        context: ${{ steps.image.outputs.context }}
+        file: ${{ steps.image.outputs.file }}
+        build-args: ${{ steps.build-args.outputs.build-args }}
+        build-contexts: ${{ steps.prep.outputs.context }}
+        platforms: linux/amd64
+        tags: ${{ steps.image.outputs.tag }}
+        load: true
+        no-cache: true
+
+    - name: image.manifest (${{ inputs.mode }})
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        MODE: ${{ inputs.mode }}
+        TAG: ${{ steps.image.outputs.tag }}
+        MANIFEST: ${{ steps.image.outputs.manifest }}
+        SCRIPTS: ${{ github.workspace }}/.hardened-ci/scripts
+      run: |
+        set -euo pipefail
+        if [ "$MODE" = check ]; then
+          "$SCRIPTS/image-manifest.py" --check "$TAG" -m "$MANIFEST"
+          exit 0
+        fi
+        # Ligne 2 : le nom de l'image, tel que le depot l'ecrit.
+        nom=$(sed -n '2p' "$MANIFEST")
+        "$SCRIPTS/image-manifest.py" --generate "$TAG" -o "$MANIFEST"
+        NOM="$nom" awk 'NR == 2 { print ENVIRON["NOM"]; next } { print }' "$MANIFEST" > "${RUNNER_TEMP}/image.manifest"
+        cp "${RUNNER_TEMP}/image.manifest" "$MANIFEST"
+        git --no-pager diff --stat -- "$MANIFEST"
