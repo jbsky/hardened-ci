@@ -13,8 +13,8 @@ repository holds them once:
 
 | Kind | Shares | Used for |
 |---|---|---|
-| Reusable workflows (`on: workflow_call`) | whole jobs | `build-push`, `base-watch`, `cve-watch`, `registry-cleanup`, `security-audit` |
-| Composite actions (`action.yml`) | steps + their scripts (via `github.action_path`) | `versions` (check + build-args), `tools` (the shared scripts at the pinned ref) |
+| Reusable workflows (`on: workflow_call`) | whole jobs | `build-push`, `base-watch`, `cve-watch`, `python-watch`, `registry-cleanup`, `security-audit` |
+| Composite actions (`action.yml`) | steps + their scripts (via `github.action_path`) | `versions` (check + build-args), `manifest` (rebuild the image, then check or regenerate `image.manifest`), `tools` (the shared scripts at the pinned ref) |
 
 ## Every fix ships its automation
 
@@ -88,6 +88,7 @@ flowchart LR
 | `security-audit` | **hardened-ci** reusable workflow | v1.0.0 |
 | `build-push` jobs (lint ... notify) | **hardened-ci** reusable workflow + `.github/hardened-ci.json` | v1.0.0; several images per repository since v1.3.0 |
 | `base-watch` | **hardened-ci** reusable workflow + script `base-digests.py` | v1.2.0 |
+| `python-watch` (pinned pip packages, 14-day delay, manifest regenerated in the same commit) | **hardened-ci** reusable workflow + script `python-watch.py` + `manifest/` action | v1.10.0 |
 | upstream version watch | each repository | stays local (logic is per upstream) |
 
 All nine image repositories run `build-push`, `base-watch`, `cve-watch` and
